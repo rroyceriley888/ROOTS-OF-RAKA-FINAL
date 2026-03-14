@@ -1,0 +1,616 @@
+# ==========================================
+# Discord Pet Farming Game Bot (Full Version)
+# ==========================================
+
+import os
+import discord
+from discord.ext import commands, tasks
+from flask import Flask
+from threading import Thread
+import discord
+from discord.ext import commands, tasks
+import random
+import json
+import time
+import os
+
+
+
+
+DATA_FILE = "petgame_data.json"
+
+python bot.py
+
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {}
+    with open(DATA_FILE, "r") as f:
+        return json.load(f)
+
+def save_data():
+    with open(DATA_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+data = load_data()
+
+def get_player(uid):
+    uid = str(uid)
+    if uid not in data:
+        data[uid] = {
+            "coins": 100,
+            "vegetables": 0,
+            "eggs": [],
+            "pets": [],
+            "work_pets": [],
+            "equipped_pet": None,
+            "last_raka": 0,
+            "last_daily": 0,
+            "last_lottery": 0
+        }
+    if "work_pets" not in data[uid]:
+        data[uid]["work_pets"] = []
+    if "equipped_pet" not in data[uid]:
+        data[uid]["equipped_pet"] = None
+    if "last_lottery" not in data[uid]:
+        data[uid]["last_lottery"] = 0
+    return data[uid]
+
+RARITY_CHANCES = {"Common": 40, "Rare": 30, "Ultra Rare": 25.5, "Legendary": 4.5}
+EARNINGS = {"Common": 10, "Rare": 50, "Ultra Rare": 90, "Legendary": 180, "Secret": 20000}
+SELL_VALUES = {"Common": 20, "Rare": 30, "Ultra Rare": 60, "Legendary": 150, "Secret": 5000}
+AGES = ["Newborn","Pre-Teen","Teen","Post-Teen","Full Grown"]
+
+EGG_PRICES = {
+    "Basic Egg":50,"Blue Egg":150,"Cyber Egg":1500,"Lava Egg":700,
+    "Candy Egg":9000,"Ocean Egg":8000,"Safari Egg":15000,"67 Egg":67000,
+    "Royal Egg":90000,"Halloween Egg":100000,"Valentine Egg":150000,
+    "Christmas Egg":200000,"Ultimate Egg":1000000
+}
+
+PET_POOLS = {
+    "Safari Egg":{"Legendary":["Giraffe","Golden Lion","Emerald Elephant"],"Ultra Rare":["Zebra","Gorilla","Leopard","Rhino","Hyena"],"Rare":["Flamingo","Gazelle","Mandrill","Toucan","Okapi"],"Common":["Meerkat","Gecko","Tree Frog","Parrot Chick","Bush Baby","Jungle Mouse","Palm Crab"]},
+    "Basic Egg":{"Legendary":["Golden Bunny","Crystal Dog","Angel Cat"],"Ultra Rare":["Fox","Koala","Red Panda","Hedgehog","Ferret"],"Rare":["Bunny","Duck","Otter","Mole","Hamster"],"Common":["Mouse","Ant","Beetle","Snail","Frog","Pigeon","Squirrel"]},
+    "Blue Egg":{"Legendary":["Azure Dragon","Blue Phoenix","Crystal Whale"],"Ultra Rare":["Blue Shark","Jellyfish","Ice Seal","Narwhal","Sea Turtle"],"Rare":["Blue Crab","Blue Penguin","Blue Frog","Sea Horse","Coral Cat"],"Common":["Minnow","Shell Bug","Sea Snail","Tiny Crab","Bubble Fish","Kelp Bunny","Sea Slug"]},
+    "Cyber Egg":{"Legendary":["Cyber Dragon","Neon AI Fox","Quantum Tiger"],"Ultra Rare":["Robo Dog","Mecha Bunny","Circuit Cat","Drone Hawk","Nano Snake"],"Rare":["USB Mouse","Pixel Panda","Bot Turtle","Metal Frog","Chip Squirrel"],"Common":["Wire Ant","Battery Bug","Data Slime","Spark Mouse","Cable Snake","Chipmunk","Code Beetle"]},
+    "Lava Egg":{"Legendary":["Magma Dragon","Inferno Lion","Volcano Titan"],"Ultra Rare":["Flame Fox","Lava Turtle","Fire Wolf","Burning Goat","Coal Golem"],"Rare":["Ash Bunny","Smoke Cat","Cinder Dog","Charred Bird","Heat Lizard"],"Common":["Coal Mouse","Spark Bug","Ash Frog","Hot Snail","Dust Crab","Smoke Rat","Ember Ant"]},
+    "Candy Egg":{"Legendary":["Candy Dragon","Sugar Unicorn","Gummy Titan"],"Ultra Rare":["Chocolate Bear","Lollipop Fox","Caramel Dog","Cotton Bunny","Donut Panda"],"Rare":["Candy Cat","Mint Penguin","Toffee Turtle","Cupcake Pig","Jelly Dog"],"Common":["Gumdrop Mouse","Marshmallow Chick","Candy Ant","Sugar Bug","Cookie Crab","Sweet Frog","Taffy Rat"]},
+    "Ocean Egg":{"Legendary":["Kraken","Golden Shark","Sea Dragon"],"Ultra Rare":["Dolphin","Orca","Swordfish","Sea Lion","Hammerhead"],"Rare":["Clownfish","Starfish","Pufferfish","Seal","Manta Ray"],"Common":["Anchovy","Shrimp","Tiny Crab","Sea Worm","Bubble Snail","Sand Bug","Mini Ray"]},
+    "67 Egg":{"Legendary":["Lucky Dragon","Fortune Lion","Golden Tiger"],"Ultra Rare":["Lucky Panda","Gold Fox","Treasure Turtle","Coin Cat","Fortune Owl"],"Rare":["Dice Dog","Lucky Bunny","Treasure Frog","Gold Rat","Charm Crab"],"Common":["Coin Mouse","Lucky Ant","Tiny Coin Fish","Charm Beetle","Gold Snail","Mini Panda","Wish Bug"]},
+    "Royal Egg":{"Legendary":["King Dragon","Queen Phoenix","Royal Griffin"],"Ultra Rare":["Knight Lion","Crown Fox","Royal Panda","Castle Hawk","Prince Tiger"],"Rare":["Guard Dog","Banner Cat","Crown Bunny","Royal Frog","Castle Turtle"],"Common":["Page Mouse","Royal Ant","Banner Bug","Tiny Knight Crab","Castle Rat","Mini Hawk","Gold Beetle"]},
+    "Halloween Egg":{"Legendary":["Ghost Dragon","Shadow Phoenix","Pumpkin Titan"],"Ultra Rare":["Vampire Bat","Dark Wolf","Spirit Cat","Grave Hound","Phantom Owl"],"Rare":["Pumpkin Dog","Ghost Bunny","Shadow Frog","Night Rat","Spooky Crab"],"Common":["Candy Bat","Grave Bug","Tiny Ghost","Shadow Ant","Pumpkin Mouse","Night Beetle","Ghost Snail"]},
+    "Valentine Egg":{"Legendary":["Love Dragon","Cupid Phoenix","Heart Unicorn"],"Ultra Rare":["Rose Fox","Love Panda","Cupid Bunny","Heart Cat","Valentine Swan"],"Rare":["Love Dog","Heart Frog","Rose Turtle","Valentine Owl","Cupid Pig"],"Common":["Heart Mouse","Rose Bug","Tiny Cupid","Pink Ant","Love Snail","Heart Beetle","Mini Swan"]},
+    "Christmas Egg":{"Legendary":["Santa Dragon","Frost Phoenix","Reindeer King"],"Ultra Rare":["Snow Wolf","Ice Panda","Candy Cane Fox","Snow Owl","Frost Tiger"],"Rare":["Elf Dog","Snow Cat","Ice Bunny","Candy Frog","Winter Turtle"],"Common":["Snow Mouse","Ice Ant","Tiny Elf","Candy Beetle","Snow Snail","Mini Deer","Winter Bug"]},
+    "Ultimate Egg":{"Secret":[
+"Zombie Buffalo","Void Dragon","Ancient Titan",
+"Celestial Lion","Galaxy Phoenix","Eternal Griffin",
+"Star Panda","Cosmic Fox","Nebula Cat","Meteor Dog","Orbit Owl",
+"Astro Bunny","Moon Frog","Planet Turtle","Comet Rat","Nova Crab",
+"Dust Mouse","Star Ant","Tiny Meteor","Void Beetle","Orbit Snail","Mini Comet","Cosmic Bug”]}
+}
+
+def roll_rarity():
+    r = random.uniform(0,100)
+    total = 0
+    for rarity,chance in RARITY_CHANCES.items():
+        total += chance
+        if r <= total:
+            return rarity
+    return "Common"
+
+intents = discord.Intents.default()
+intents.message_content = True
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+@tasks.loop(minutes=10)
+async def passive_income():
+    for uid in data:
+        player = data[uid]
+        total = 0
+        for pet in player["pets"]:
+            earn = EARNINGS.get(pet["rarity"],10)
+            if pet["neon"]: earn *= 2
+            if pet["mega"]: earn *= 4
+            total += earn
+        work_pets = player.get("work_pets", [])
+        valid_work = [i for i in work_pets if i < len(player["pets"])]
+        player["work_pets"] = valid_work
+        total += len(valid_work) * 100
+        player["coins"] += total
+    save_data()
+
+@bot.event
+async def on_ready():
+    passive_income.start()
+    await bot.tree.sync()
+    print("Bot Ready")
+
+@bot.command(name="sync")
+async def sync(ctx, guild_id: int = None):
+    if guild_id:
+        target = discord.Object(id=guild_id)
+        bot.tree.copy_global_to(guild=target)
+        synced = await bot.tree.sync(guild=target)
+        await ctx.send(f"Synced {len(synced)} commands to server ID `{guild_id}`!")
+    else:
+        bot.tree.copy_global_to(guild=ctx.guild)
+        synced = await bot.tree.sync(guild=ctx.guild)
+        await ctx.send(f"Synced {len(synced)} commands to this server!")
+
+RARITY_EMOJI = {"Common":"⚪","Rare":"🔵","Ultra Rare":"🟣","Legendary":"🟡","Secret":"🔴"}
+
+# ---- INVENTORY ----
+def build_inventory_embed(p, page, total_pages):
+    pets = p["pets"]; start = page * 5; slice_ = pets[start:start+5]
+    equipped = p.get("equipped_pet"); work_pets = p.get("work_pets", [])
+    embed = discord.Embed(title="🎒 Inventory", color=discord.Color.blurple())
+    embed.add_field(name="💰 Coins", value=f"{p['coins']:,}", inline=True)
+    embed.add_field(name="🥦 Vegetables", value=str(p["vegetables"]), inline=True)
+    embed.add_field(name="🥚 Eggs", value=str(len(p["eggs"])), inline=True)
+    if not pets:
+        embed.add_field(name="🐾 Pets", value="You have no pets yet. Use `/hatch` to get one!", inline=False)
+    else:
+        lines = ""
+        for i, pet in enumerate(slice_):
+            global_i = start + i
+            emoji = RARITY_EMOJI.get(pet["rarity"], "⚪")
+            neon_tag = " ✨Neon" if pet.get("neon") else ""
+            mega_tag = " 🌈Mega" if pet.get("mega") else ""
+            work_tag = " 🌾" if global_i in work_pets else ""
+            equip_tag = " ⭐" if equipped == global_i else ""
+            lines += f"`#{global_i+1}` {emoji} **{pet['name']}**{neon_tag}{mega_tag} — {pet['rarity']} | {pet['age']}{work_tag}{equip_tag}\n"
+        embed.add_field(name=f"🐾 Pets (Page {page+1}/{total_pages})", value=lines, inline=False)
+    embed.set_footer(text="⭐ = Equipped  |  🌾 = Working")
+    return embed
+
+class InventoryView(discord.ui.View):
+    def __init__(self, player_id, page=0):
+        super().__init__(timeout=120)
+        self.player_id = player_id; self.page = page; self._rebuild_buttons()
+    def _rebuild_buttons(self):
+        self.clear_items()
+        p = get_player(self.player_id); pets = p["pets"]
+        total_pages = max(1, -(-len(pets) // 5)); start = self.page * 5; slice_ = pets[start:start+5]
+        for i, pet in enumerate(slice_):
+            global_i = start + i; equipped = p.get("equipped_pet")
+            label = f"EQUIP #{global_i+1}" if equipped != global_i else f"UNEQUIP #{global_i+1}"
+            style = discord.ButtonStyle.success if equipped != global_i else discord.ButtonStyle.danger
+            btn = discord.ui.Button(label=label, style=style, row=i // 3, custom_id=f"equip_{global_i}")
+            btn.callback = self._make_equip_cb(global_i); self.add_item(btn)
+        if total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀ Prev", style=discord.ButtonStyle.secondary, row=4, disabled=self.page == 0)
+            prev_btn.callback = self._prev; self.add_item(prev_btn)
+            next_btn = discord.ui.Button(label="Next ▶", style=discord.ButtonStyle.secondary, row=4, disabled=self.page >= total_pages - 1)
+            next_btn.callback = self._next; self.add_item(next_btn)
+    def _make_equip_cb(self, pet_index):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("This isn't your inventory!", ephemeral=True); return
+            p = get_player(self.player_id)
+            if p.get("equipped_pet") == pet_index: p["equipped_pet"] = None
+            else: p["equipped_pet"] = pet_index
+            save_data(); self._rebuild_buttons()
+            total_pages = max(1, -(-len(p["pets"]) // 5))
+            await interaction.response.edit_message(embed=build_inventory_embed(p, self.page, total_pages), view=self)
+        return callback
+    async def _prev(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your inventory!", ephemeral=True); return
+        self.page -= 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild_buttons()
+        await interaction.response.edit_message(embed=build_inventory_embed(p, self.page, total_pages), view=self)
+    async def _next(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your inventory!", ephemeral=True); return
+        self.page += 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild_buttons()
+        await interaction.response.edit_message(embed=build_inventory_embed(p, self.page, total_pages), view=self)
+
+@bot.tree.command(name="inventory", description="View your pets, coins, and eggs")
+async def inventory(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    total_pages = max(1, -(-len(p["pets"]) // 5))
+    await interaction.response.send_message(embed=build_inventory_embed(p, 0, total_pages), view=InventoryView(interaction.user.id))
+
+# ---- WORKPET ----
+def build_workpet_embed(p, page, total_pages):
+    pets = p["pets"]; start = page * 5; slice_ = pets[start:start+5]; work_pets = p.get("work_pets", [])
+    embed = discord.Embed(title="🌾 Work Pet Manager", description="Select up to **3 pets** to farm passively.\nEach working pet earns **+100 coins every 10 minutes**.", color=discord.Color.green())
+    embed.add_field(name="Currently Working", value=f"{len(work_pets)}/3 pets", inline=True)
+    embed.add_field(name="Passive Bonus", value=f"+{len(work_pets)*100} coins/10m", inline=True)
+    if not pets:
+        embed.add_field(name="Pets", value="You have no pets! Use `/hatch` first.", inline=False)
+    else:
+        lines = ""
+        for i, pet in enumerate(slice_):
+            global_i = start + i; emoji = RARITY_EMOJI.get(pet["rarity"], "⚪")
+            tag = " ✅ Working" if global_i in work_pets else ""
+            lines += f"`#{global_i+1}` {emoji} **{pet['name']}** — {pet['rarity']}{tag}\n"
+        embed.add_field(name=f"Your Pets (Page {page+1}/{total_pages})", value=lines, inline=False)
+    embed.set_footer(text="Click a pet to toggle work on/off")
+    return embed
+
+class WorkPetView(discord.ui.View):
+    def __init__(self, player_id, page=0):
+        super().__init__(timeout=120)
+        self.player_id = player_id; self.page = page; self._rebuild()
+    def _rebuild(self):
+        self.clear_items()
+        p = get_player(self.player_id); pets = p["pets"]
+        total_pages = max(1, -(-len(pets) // 5)); start = self.page * 5; slice_ = pets[start:start+5]
+        work_pets = p.get("work_pets", [])
+        for i, pet in enumerate(slice_):
+            global_i = start + i; is_working = global_i in work_pets
+            label = f"{'✅' if is_working else '🌾'} #{global_i+1} {pet['name'][:14]}"
+            btn = discord.ui.Button(label=label, style=discord.ButtonStyle.success if is_working else discord.ButtonStyle.primary, row=i // 3, custom_id=f"work_{global_i}")
+            btn.callback = self._make_toggle_cb(global_i); self.add_item(btn)
+        if total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀ Prev", style=discord.ButtonStyle.secondary, row=4, disabled=self.page == 0)
+            prev_btn.callback = self._prev; self.add_item(prev_btn)
+            next_btn = discord.ui.Button(label="Next ▶", style=discord.ButtonStyle.secondary, row=4, disabled=self.page >= total_pages - 1)
+            next_btn.callback = self._next; self.add_item(next_btn)
+    def _make_toggle_cb(self, pet_index):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("This isn't your menu!", ephemeral=True); return
+            p = get_player(self.player_id); work_pets = p.get("work_pets", [])
+            if pet_index in work_pets: work_pets.remove(pet_index)
+            elif len(work_pets) >= 3:
+                await interaction.response.send_message("You can only have 3 work pets!", ephemeral=True); return
+            else: work_pets.append(pet_index)
+            p["work_pets"] = work_pets; save_data(); self._rebuild()
+            total_pages = max(1, -(-len(p["pets"]) // 5))
+            await interaction.response.edit_message(embed=build_workpet_embed(p, self.page, total_pages), view=self)
+        return callback
+    async def _prev(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your menu!", ephemeral=True); return
+        self.page -= 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild()
+        await interaction.response.edit_message(embed=build_workpet_embed(p, self.page, total_pages), view=self)
+    async def _next(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your menu!", ephemeral=True); return
+        self.page += 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild()
+        await interaction.response.edit_message(embed=build_workpet_embed(p, self.page, total_pages), view=self)
+
+@bot.tree.command(name="workpet", description="Assign up to 3 pets to work and earn passive coins")
+async def workpet(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    if not p["pets"]:
+        await interaction.response.send_message("You have no pets! Use `/hatch` to get one first."); return
+    total_pages = max(1, -(-len(p["pets"]) // 5))
+    await interaction.response.send_message(embed=build_workpet_embed(p, 0, total_pages), view=WorkPetView(interaction.user.id))
+
+# ---- EGGS ----
+class EggsView(discord.ui.View):
+    def __init__(self, player_id):
+        super().__init__(timeout=120); self.player_id = player_id; self._rebuild()
+    def _rebuild(self):
+        self.clear_items()
+        from collections import Counter
+        p = get_player(self.player_id); counts = Counter(p["eggs"])
+        unique_eggs = list(counts.keys())[:25]; row_index = 0; col_index = 0
+        for egg_name in unique_eggs:
+            count = counts[egg_name]
+            btn = discord.ui.Button(label=f"🥚 HATCH {egg_name} (x{count})", style=discord.ButtonStyle.primary, custom_id=f"hatch_{egg_name}", row=row_index)
+            btn.callback = self._make_hatch_cb(egg_name); self.add_item(btn)
+            col_index += 1
+            if col_index >= 2: col_index = 0; row_index += 1
+    def _make_hatch_cb(self, egg_name):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("These aren't your eggs!", ephemeral=True); return
+            p = get_player(self.player_id)
+            if egg_name not in p["eggs"]:
+                await interaction.response.send_message(f"You don't have a {egg_name}!", ephemeral=True); return
+            p["eggs"].remove(egg_name)
+            pool = PET_POOLS[egg_name]; rarity = roll_rarity()
+            if egg_name == "Ultimate Egg" and random.random() < 0.05: rarity = "Secret"
+            if rarity not in pool: rarity = "Common"
+            pet = random.choice(pool[rarity])
+            p["pets"].append({"name": pet, "rarity": rarity, "age": "Newborn", "neon": False, "mega": False})
+            save_data(); earn = EARNINGS[rarity]
+            colors = {"Common": discord.Color.light_grey(), "Rare": discord.Color.blue(), "Ultra Rare": discord.Color.purple(), "Legendary": discord.Color.gold(), "Secret": discord.Color.red()}
+            hatch_embed = discord.Embed(title=f"🥚 {egg_name} Hatched!", color=colors.get(rarity, discord.Color.blue()))
+            hatch_embed.add_field(name="🐾 Pet", value=pet, inline=True)
+            hatch_embed.add_field(name="✨ Rarity", value=rarity, inline=True)
+            hatch_embed.add_field(name="💰 Earns / 10m", value=f"{earn} coins", inline=True)
+            hatch_embed.set_footer(text=f"Eggs remaining: {p['eggs'].count(egg_name)} {egg_name}")
+            self._rebuild()
+            from collections import Counter
+            counts = Counter(p["eggs"])
+            egg_lines = "\n".join(f"🥚 **{n}** — x{c}" for n, c in counts.items()) or "No eggs left!"
+            updated_embed = discord.Embed(title="🥚 Your Eggs", color=discord.Color.orange())
+            updated_embed.add_field(name=f"Eggs ({len(p['eggs'])} total)", value=egg_lines, inline=False)
+            await interaction.response.edit_message(embed=updated_embed, view=self)
+            await interaction.followup.send(embed=hatch_embed)
+        return callback
+
+@bot.tree.command(name="eggs", description="View your eggs and hatch them")
+async def eggs_cmd(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    from collections import Counter
+    counts = Counter(p["eggs"])
+    embed = discord.Embed(title="🥚 Your Eggs", color=discord.Color.orange())
+    if not p["eggs"]:
+        embed.description = "You have no eggs! Use `/hatch` to visit the egg shop."
+    else:
+        embed.add_field(name=f"Eggs ({len(p['eggs'])} total)", value="\n".join(f"🥚 **{n}** — x{c}" for n, c in counts.items()), inline=False)
+        embed.set_footer(text="Click a HATCH button to hatch an egg")
+    await interaction.response.send_message(embed=embed, view=EggsView(interaction.user.id))
+
+# ---- EGG SHOP (HATCH COMMAND) ----
+class EggShopView(discord.ui.View):
+    def __init__(self, player_id):
+        super().__init__(timeout=60); self.player_id = player_id
+        row_index = 0; col_index = 0
+        for egg_name, price in EGG_PRICES.items():
+            btn = discord.ui.Button(label=f"BUY {egg_name}", style=discord.ButtonStyle.success, custom_id=f"buy_{egg_name}", row=row_index)
+            btn.callback = self._make_callback(egg_name, price); self.add_item(btn)
+            col_index += 1
+            if col_index >= 3: col_index = 0; row_index += 1
+    def _make_callback(self, egg_name, price):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("This isn't your shop!", ephemeral=True); return
+            p = get_player(interaction.user.id)
+            if p["coins"] < price:
+                await interaction.response.send_message(f"Not enough coins! Need **{price:,}** but have **{p['coins']:,}**.", ephemeral=True); return
+            p["coins"] -= price; p["eggs"].append(egg_name); save_data()
+            embed = discord.Embed(title=f"🥚 {egg_name} Purchased!", description="Use `/eggs` to hatch it!", color=discord.Color.green())
+            embed.add_field(name="💰 Paid", value=f"{price:,} coins", inline=True)
+            embed.add_field(name="💰 Balance", value=f"{p['coins']:,} coins", inline=True)
+            embed.add_field(name="🥚 Eggs Owned", value=str(len(p["eggs"])), inline=True)
+            await interaction.response.send_message(embed=embed)
+        return callback
+
+@bot.tree.command(name="hatch", description="Browse the egg shop and buy eggs — use /eggs to hatch them")
+async def hatch(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    embed = discord.Embed(title="🥚 Egg Shop", description="Pick an egg to buy and hatch later with `/eggs`!", color=discord.Color.blue())
+    embed.add_field(name="💰 Your Balance", value=f"{p['coins']:,} coins", inline=False)
+    egg_lines = "".join(f"**{n}** — {pr:,} coins\n" for n, pr in EGG_PRICES.items())
+    embed.add_field(name="Available Eggs", value=egg_lines, inline=False)
+    await interaction.response.send_message(embed=embed, view=EggShopView(interaction.user.id))
+
+# ---- BALANCE ----
+@bot.tree.command(name="balance", description="Check your current coin balance")
+async def balance(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    embed = discord.Embed(title="💰 Your Balance", color=discord.Color.gold())
+    embed.add_field(name="Coins", value=f"{p['coins']:,}", inline=True)
+    embed.add_field(name="Pets", value=str(len(p["pets"])), inline=True)
+    embed.add_field(name="Eggs", value=str(len(p["eggs"])), inline=True)
+    embed.set_footer(text=f"{interaction.user.display_name}'s account")
+    await interaction.response.send_message(embed=embed)
+
+# ---- FARM ----
+@bot.tree.command(name="farm")
+async def farm(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    event = random.choice(["none","storm","snow","lava"])
+    if event == "none":
+        veg = random.randint(5,15); p["vegetables"] += veg; msg = f"You harvested {veg} vegetables."
+    else: msg = f"A {event} ruined the harvest!"
+    save_data()
+    await interaction.response.send_message(msg)
+
+# ---- MERGE ----
+@bot.tree.command(name="merge")
+async def merge(interaction: discord.Interaction, petname: str):
+    p = get_player(interaction.user.id)
+    matches = [pet for pet in p["pets"] if pet["name"] == petname and pet["age"] == "Full Grown"]
+    if len(matches) < 4:
+        await interaction.response.send_message("Need 4 Full Grown pets"); return
+    for i in range(4): p["pets"].remove(matches[i])
+    p["pets"].append({"name": petname, "rarity": matches[0]["rarity"], "age": "Full Grown", "neon": True, "mega": False})
+    save_data()
+    await interaction.response.send_message(f"Created Neon {petname}!")
+
+# ---- SELL PET ----
+def get_pet_sell_value(pet):
+    value = SELL_VALUES.get(pet["rarity"], 20)
+    if pet.get("neon"): value *= 5.4
+    if pet.get("mega"): value *= 19.5
+    return int(value)
+
+def build_sellpet_embed(p, page, total_pages):
+    pets = p["pets"]; start = page * 5; slice_ = pets[start:start+5]
+    embed = discord.Embed(title="💸 Sell Pets", description="Select a pet to sell.", color=discord.Color.red())
+    embed.add_field(name="💰 Balance", value=f"{p['coins']:,} coins", inline=True)
+    embed.add_field(name="🐾 Total Pets", value=str(len(pets)), inline=True)
+    if not pets:
+        embed.add_field(name="Pets", value="You have no pets to sell!", inline=False)
+    else:
+        lines = ""
+        for i, pet in enumerate(slice_):
+            global_i = start + i; emoji = RARITY_EMOJI.get(pet["rarity"], "⚪")
+            neon_tag = " ✨Neon" if pet.get("neon") else ""; mega_tag = " 🌈Mega" if pet.get("mega") else ""
+            lines += f"`#{global_i+1}` {emoji} **{pet['name']}**{neon_tag}{mega_tag} — {pet['rarity']} | 💰 {get_pet_sell_value(pet):,} coins\n"
+        embed.add_field(name=f"🐾 Pets (Page {page+1}/{total_pages})", value=lines, inline=False)
+    embed.set_footer(text="Selling a pet is permanent!")
+    return embed
+
+class SellPetView(discord.ui.View):
+    def __init__(self, player_id, page=0):
+        super().__init__(timeout=120); self.player_id = player_id; self.page = page; self._rebuild()
+    def _rebuild(self):
+        self.clear_items()
+        p = get_player(self.player_id); pets = p["pets"]
+        total_pages = max(1, -(-len(pets) // 5)); start = self.page * 5; slice_ = pets[start:start+5]
+        for i, pet in enumerate(slice_):
+            global_i = start + i; value = get_pet_sell_value(pet)
+            btn = discord.ui.Button(label=f"SELL #{global_i+1} • {value:,} coins", style=discord.ButtonStyle.danger, row=i // 3, custom_id=f"sell_{global_i}")
+            btn.callback = self._make_sell_cb(global_i); self.add_item(btn)
+        if total_pages > 1:
+            prev_btn = discord.ui.Button(label="◀ Prev", style=discord.ButtonStyle.secondary, row=4, disabled=self.page == 0)
+            prev_btn.callback = self._prev; self.add_item(prev_btn)
+            next_btn = discord.ui.Button(label="Next ▶", style=discord.ButtonStyle.secondary, row=4, disabled=self.page >= total_pages - 1)
+            next_btn.callback = self._next; self.add_item(next_btn)
+    def _make_sell_cb(self, pet_index):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("This isn't your shop!", ephemeral=True); return
+            p = get_player(self.player_id)
+            if pet_index >= len(p["pets"]):
+                await interaction.response.send_message("That pet no longer exists!", ephemeral=True); return
+            pet = p["pets"].pop(pet_index); value = get_pet_sell_value(pet); p["coins"] += value
+            p["work_pets"] = [i for i in p.get("work_pets", []) if i < len(p["pets"])]
+            if p.get("equipped_pet") is not None and p["equipped_pet"] >= len(p["pets"]): p["equipped_pet"] = None
+            save_data()
+            total_pages = max(1, -(-len(p["pets"]) // 5))
+            if self.page >= total_pages: self.page = total_pages - 1
+            self._rebuild()
+            await interaction.response.edit_message(embed=build_sellpet_embed(p, self.page, total_pages), view=self)
+            await interaction.followup.send(embed=discord.Embed(title="💸 Pet Sold!", description=f"**{pet['name']}** ({pet['rarity']}) sold for **{value:,} coins**.\nBalance: **{p['coins']:,} coins**", color=discord.Color.gold()))
+        return callback
+    async def _prev(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your shop!", ephemeral=True); return
+        self.page -= 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild()
+        await interaction.response.edit_message(embed=build_sellpet_embed(p, self.page, total_pages), view=self)
+    async def _next(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("This isn't your shop!", ephemeral=True); return
+        self.page += 1; p = get_player(self.player_id)
+        total_pages = max(1, -(-len(p["pets"]) // 5)); self._rebuild()
+        await interaction.response.edit_message(embed=build_sellpet_embed(p, self.page, total_pages), view=self)
+
+@bot.tree.command(name="sellpet", description="Browse your pets and sell them for coins")
+async def sellpet(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    if not p["pets"]:
+        await interaction.response.send_message("You have no pets to sell!"); return
+    total_pages = max(1, -(-len(p["pets"]) // 5))
+    await interaction.response.send_message(embed=build_sellpet_embed(p, 0, total_pages), view=SellPetView(interaction.user.id))
+
+# ---- RAKA ----
+@bot.tree.command(name="talktoraka")
+async def raka(interaction: discord.Interaction):
+    p = get_player(interaction.user.id); now = time.time()
+    if now - p["last_raka"] < 21600:
+        await interaction.response.send_message("Come back later."); return
+    p["last_raka"] = now; roll = random.random()*100
+    if roll < 50: p["coins"] += 20; msg = "You got 20 coins."
+    elif roll < 90:
+        veg = random.randint(5,15); p["vegetables"] += veg; msg = f"You got {veg} vegetables."
+    elif roll < 99.2:
+        pet = random.choice(PET_POOLS["Basic Egg"]["Ultra Rare"])
+        p["pets"].append({"name":pet,"rarity":"Ultra Rare","age":"Newborn","neon":False,"mega":False})
+        msg = f"You received Ultra Rare {pet}!"
+    else:
+        p["pets"].append({"name":"Super Secret Spirit","rarity":"Secret","age":"Newborn","neon":False,"mega":False})
+        msg = "SUPER SECRET PET!"
+    save_data()
+    await interaction.response.send_message(msg)
+
+# ---- DAILY ----
+@bot.tree.command(name="daily")
+async def daily(interaction: discord.Interaction):
+    p = get_player(interaction.user.id); now = time.time()
+    if now - p["last_daily"] < 86400:
+        await interaction.response.send_message("Already claimed today."); return
+    p["last_daily"] = now; coins = random.randint(100,300); p["coins"] += coins; save_data()
+    await interaction.response.send_message(f"You received {coins} coins!")
+
+# ---- LOTTERY ----
+LOTTERY_TIERS = [(40.0,1,10,"🪨 Tiny Win"),(30.0,11,100,"🥉 Small Win"),(18.0,101,1000,"🥈 Decent Win"),(9.0,1001,10000,"🥇 Big Win"),(2.5,10001,50000,"💎 Huge Win"),(0.5,50001,100000,"👑 JACKPOT")]
+TIER_COLORS = {"🪨 Tiny Win":discord.Color.light_grey(),"🥉 Small Win":discord.Color.from_rgb(205,127,50),"🥈 Decent Win":discord.Color.from_rgb(192,192,192),"🥇 Big Win":discord.Color.gold(),"💎 Huge Win":discord.Color.teal(),"👑 JACKPOT":discord.Color.red()}
+
+def roll_lottery():
+    r = random.uniform(0, 100); total = 0
+    for chance, low, high, label in LOTTERY_TIERS:
+        total += chance
+        if r <= total: return random.randint(low, high), label
+    return 1, "🪨 Tiny Win"
+
+@bot.tree.command(name="enterlottery", description="Enter the lottery every 30 minutes!")
+async def enterlottery(interaction: discord.Interaction):
+    p = get_player(interaction.user.id); now = time.time(); remaining = 1800 - (now - p["last_lottery"])
+    if remaining > 0:
+        await interaction.response.send_message(embed=discord.Embed(title="🎰 Too Soon!", description=f"Come back in **{int(remaining//60)}m {int(remaining%60)}s**.", color=discord.Color.red()), ephemeral=True); return
+    p["last_lottery"] = now; prize, tier = roll_lottery(); p["coins"] += prize; save_data()
+    embed = discord.Embed(title=f"🎰 Lottery Result — {tier}", color=TIER_COLORS.get(tier, discord.Color.blurple()))
+    embed.add_field(name="🏆 Prize", value=f"**{prize:,} coins**", inline=True)
+    embed.add_field(name="💰 New Balance", value=f"{p['coins']:,} coins", inline=True)
+    embed.set_footer(text="You can enter again in 30 minutes")
+    await interaction.response.send_message(embed=embed)
+
+# ---- SELL HARVEST ----
+VEGETABLE_SELL_PRICE = 5
+
+def build_harvest_embed(p):
+    veg = p["vegetables"]
+    embed = discord.Embed(title="🌾 Your Harvest", description="Sell your vegetables for coins!", color=discord.Color.green())
+    embed.add_field(name="🥦 Vegetables", value=f"{veg:,}", inline=True)
+    embed.add_field(name="💰 Value Each", value=f"{VEGETABLE_SELL_PRICE} coins", inline=True)
+    embed.add_field(name="💰 Total Value", value=f"{veg * VEGETABLE_SELL_PRICE:,} coins", inline=True)
+    embed.set_footer(text="Use /farm to grow more vegetables")
+    return embed
+
+class SellHarvestView(discord.ui.View):
+    def __init__(self, player_id):
+        super().__init__(timeout=120); self.player_id = player_id; self._rebuild()
+    def _rebuild(self):
+        self.clear_items()
+        p = get_player(self.player_id); veg = p["vegetables"]
+        for label, amount in [("Sell 1",1),("Sell 10",10),("Sell 100",100),("Sell All",veg)]:
+            can_sell = veg >= amount and amount > 0
+            btn = discord.ui.Button(label=f"{label} (+{min(amount,veg)*VEGETABLE_SELL_PRICE:,} coins)" if can_sell else label, style=discord.ButtonStyle.success if can_sell else discord.ButtonStyle.secondary, disabled=not can_sell, custom_id=f"sellveg_{label.replace(' ','_')}")
+            btn.callback = self._make_sell_cb(amount); self.add_item(btn)
+    def _make_sell_cb(self, amount):
+        async def callback(interaction: discord.Interaction):
+            if interaction.user.id != self.player_id:
+                await interaction.response.send_message("This isn't your harvest!", ephemeral=True); return
+            p = get_player(self.player_id); sell_amount = min(amount, p["vegetables"])
+            if sell_amount <= 0:
+                await interaction.response.send_message("No vegetables to sell!", ephemeral=True); return
+            earned = sell_amount * VEGETABLE_SELL_PRICE; p["vegetables"] -= sell_amount; p["coins"] += earned; save_data()
+            self._rebuild()
+            await interaction.response.edit_message(embed=build_harvest_embed(p), view=self)
+            await interaction.followup.send(embed=discord.Embed(title="✅ Vegetables Sold!", description=f"Sold **{sell_amount:,}** vegetables for **{earned:,} coins**.\nBalance: **{p['coins']:,} coins**", color=discord.Color.gold()))
+        return callback
+
+@bot.tree.command(name="sellharvest", description="View and sell your harvested vegetables")
+async def sellharvest(interaction: discord.Interaction):
+    p = get_player(interaction.user.id)
+    await interaction.response.send_message(embed=build_harvest_embed(p), view=SellHarvestView(interaction.user.id))
+
+# ---- LEADERBOARD ----
+@bot.tree.command(name="leaderboard")
+async def leaderboard(interaction: discord.Interaction):
+    board = sorted(data.items(), key=lambda x:x[1]["coins"], reverse=True)[:10]
+    text = "\n".join(f"{i}. {player['coins']:,} coins" for i,(uid,player) in enumerate(board,1))
+    await interaction.response.send_message(text or "No players yet.")
+
+
+
+
+
+# ---- STAYING ONLINE ----
+# ---- STAYING ONLINE / KEEP ALIVE ----
+
+# --- Error Handling ---
+@bot.event
+async def on_error(event, *args, **kwargs):
+    print(f"Error in {event}: {args} {kwargs}")
+
+# --- Keep-Alive Server (Render / Replit) ---
+app = Flask('')
+
+@app.route('/')
+def home():
+    return "Bot is alive!"
+
+def run():
+    port = int(os.environ.get("PORT", 8080))
+    app.run(host="0.0.0.0", port=port)
+
+t = Thread(target=run)
+t.start()
+
+# --- Run Bot (secure token from environment variable) ---
+TOKEN = os.getenv("DISCORD_TOKEN")
+bot.run(TOKEN)
